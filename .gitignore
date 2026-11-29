@@ -1,0 +1,51 @@
+# Compiled / Binary Output
+*.o
+*.obj
+*.exe
+*.elf
+*.bin
+*.hex
+*.a
+*.so
+*.dylib
+
+# Build directories
+build/
+bin/
+out/
+.pio/
+.pioenvs/
+.piolibdeps/
+cmake-build-*/
+
+# Arduino IDE / PlatformIO
+*.app.cpp
+*.app.h
+.arduino/
+*.bbl
+*.blend
+*.bak
+
+# IDE & Editor Settings
+.vscode/
+!.vscode/settings.json
+!.vscode/tasks.json
+!.vscode/launch.json
+!.vscode/extensions.json
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Secrets & Local Configurations
+secrets.h
+credentials.h
+local_config.h
+*.local
+
+# Logs and temporary files
+*.log
+*.tmp

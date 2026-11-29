@@ -1,0 +1,246 @@
+# ESP32 OBD-II Dashboard
+
+A standalone, touchscreen-based OBD-II live telemetry display running on an **ESP32 "Cheap Yellow Display" (CYD / 2432S028R)**. It connects to a standard OBD-II adapter via **Bluetooth Low Energy (BLE)** or **WiFi** to fetch and render vehicle metrics in real time. Compatible with the widely available, inexpensive OBD-II adapters ("ELM327 clones") found on AliExpress, Amazon, eBay, etc.
+
+---
+
+## Features
+
+- **Configurable Dashboard (up to 21 pages):**
+  - Assign any of **21 supported sensors** to any page position (supports up to 21 full-width Center-mode pages or dual-card pages).
+  - **Dual Mode:** Two sensor cards side by side (Left / Right).
+  - **Center/Widescreen Mode:** Single sensor card, full-width with larger font.
+  - Tap the **⚙ gear icon** in the status bar to open the configuration screen.
+  - **Intuitive Slot+Picker UI:** Tap L, R, or C slot on a page preview → select sensor from a 4×6 grid.
+  - Already-assigned sensors show their current page (`P1`, `P2`, etc.) in the picker.
+  - Each sensor can only be on one slot – assigning it elsewhere auto-removes the old assignment.
+  - **Smart Dynamic Pages:** Browse configured pages plus one empty page to add more without clutter; empty pages are automatically removed on save.
+  - **DEFAULT** button restores the standard 3-page layout.
+- **21 Supported Sensor Types:**
+
+  | Category | Sensor | PID | Unit |
+  |----------|--------|-----|------|
+  | Core | RPM | `010C` | rpm |
+  | Core | Speed | `010D` | km/h |
+  | Core | Engine Load | `0104` | % |
+  | Core | Throttle | `0111` | % |
+  | Core | Coolant Temp | `0105` | °C |
+  | Core | Intake Air Temp | `010F` | °C |
+  | Extended | Fuel Level | `012F` | % |
+  | Extended | Barometric Pressure | `0133` | kPa |
+  | Extended | MAF Air Flow | `0110` | g/s |
+  | Extended | Engine Run Time | `011F` | sec |
+  | Extended | Control Module Voltage | `0142` | V |
+  | Extended | Fuel Pressure | `010A` | kPa |
+  | **Useful** | **Ambient Air Temp** | `0146` | °C |
+  | **Useful** | **Oil Temperature** | `015C` | °C |
+  | **Useful** | **Fuel Rate** | `015E` | L/h |
+  | **Diag** | **MAP Pressure** | `010B` | kPa |
+  | **Diag** | **Commanded EGR** | `012C` | % |
+  | **Diag** | **O2 Lambda (AFR)** | `0134` | ratio |
+  | **Diag** | **O2 Bank 1 Voltage** | `0114` | mV |
+  | **Diag** | **Dist since DTC clear** | `0131` | km |
+  | **Diag** | **Dist with MIL on** | `0121` | km |
+
+- **"NO DATA" Handling:** If the vehicle doesn't support a PID, the card gracefully shows "NO DATA" instead of crashing.
+- **Persistent Configuration:** Dashboard layout and theme are saved to NVS (non-volatile storage) and survive reboots.
+- **Touch Navigation:** Modern chevron arrows (‹ / ›) for page switching with continuous wrap-around; cards show `---` until the first value arrives.
+- **Adaptive Page Indicator:** Dynamic indicator dots (≤ 6 pages) or clean automotive pill badge (7+ pages) showing the current page.
+- **Dark / Light Mode:** Sun/moon toggle in the status bar – switch themes via touch. Preference is saved.
+- **Automotive Warning Colors:** Values change from white → yellow → red at critical thresholds:
+  - RPM > 5500 (yellow) / > 6500 (red)
+  - Coolant Temp > 95°C (yellow) / > 105°C (red)
+  - Engine Load > 80% (yellow) / > 95% (red)
+  - Intake Temp > 50°C (yellow) / > 70°C (red)
+  - Oil Temp > 120°C (yellow) / > 140°C (red)
+- **Per-Page PID Queries:** Only the currently displayed PIDs are queried, minimizing ELM327 traffic.
+- **Dual View Modes (Touch-Switchable):**
+  - **Dashboard View:** Sleek automotive gauge cards.
+  - **Debug Log View:** Real-time terminal showing raw ELM327 AT commands, responses, and connection states with a 14-line ring buffer.
+- **Built-in Demo Mode:**
+  - Simulates all 21 telemetry values using smooth sine wave curves without needing a physical car or OBD adapter.
+  - Select **Demo** on the start screen and tap **START**, or press `d`/`D` in the Serial Monitor (115200 baud).
+- **Connection Mode Selection & Protocol Portfolio:**
+  - **Start screen** with a connection selector: **BT** | **WiFi** | **Demo**
+  - Protocol detection runs automatically; a specific protocol can be forced via **Advanced >** (Protocol Override).
+  - Tap to choose your adapter, then tap **START**.
+  - **Prioritized ISO 14230-4 KWP Support:** Tested and verified with CarScanner. Fast, direct connection using 5-baud init (`ATSP4`) and lenient keyword handling (`ATKW0`).
+  - BLE: Auto-scans and connects to known BLE OBD-II adapter names (e.g., "OBDII", "V-LINK") and automatically discovers ELM327 services.
+  - WiFi: Auto-scans for known OBD-II SSIDs (open or password-protected) and cycles through common IPs/Ports (e.g., 192.168.0.1:35000).
+- **Intelligent Multi-Protocol Fallback & NVS Caching:**
+  - Full support for all 9 standard ELM327 protocols (v1.5 standard):
+    | Protocol | ELM327 Command | Baudrate / Init | v1.5 (Recommended) | v2.1 |
+    |---|---|---|:---:|:---:|
+    | **SAE J1850 PWM** | `ATSP1` | 41.6 Kbaud | ✅ | ❌ |
+    | **SAE J1850 VPW** | `ATSP2` | 10.4 Kbaud | ✅ | ❌ |
+    | **ISO 9141-2** | `ATSP3` | 5-Baud init, 10.4 Kbaud | ✅ | ✅ |
+    | **ISO 14230-4 KWP** | `ATSP4` (`ATKW0`) | 5-Baud init, 10.4 Kbaud | ✅ | ✅ |
+    | **ISO 14230-4 KWP** | `ATSP5` (`ATKW0`) | Fast init, 10.4 Kbaud | ✅ | ✅ |
+    | **ISO 15765-4 CAN** | `ATSP6` | 11-bit ID, 500 Kbaud | ✅ | ✅ |
+    | **ISO 15765-4 CAN** | `ATSP7` | 29-bit ID, 500 Kbaud | ✅ | ✅ |
+    | **ISO 15765-4 CAN** | `ATSP8` | 11-bit ID, 250 Kbaud | ✅ | ✅ |
+    | **ISO 15765-4 CAN** | `ATSP9` | 29-bit ID, 250 Kbaud | ✅ | ✅ |
+  - Automatic detection of adapter version via `ATI` query displayed in debug log and Serial Monitor.
+  - The working protocol is saved to NVS (flash memory), allowing subsequent boots to connect directly in < 1 second!
+  - The active protocol description (`ATDP`) is displayed on the connection screen and in the debug log.
+- **Display Color Inversion (CYD Hardware Compatibility):**
+  - Many ESP32-2432S028R ("CYD") units (especially 2-USB variants and newer batches) use IPS / "Normally Black" panels that require hardware display inversion (`tft.invertDisplay(true)` / `TFT_INVON`) so colors display accurately instead of photographic negatives (e.g. green appearing as purple/magenta, yellow as blue, and red as cyan/mint).
+  - Enabled by default (`displayInverted = true`) and persists in NVS.
+  - Can be toggled at runtime via the **Advanced Mode** touchscreen panel (`Invert: ON/OFF`) or by pressing `i` in the Serial Monitor (115200 baud).
+
+---
+
+## Hardware Requirements
+
+| Component | Description |
+|---|---|
+| **Microcontroller & Screen** | ESP32-2432S028R ("Cheap Yellow Display" / CYD) with 2.8" ILI9341 SPI TFT (320x240) + XPT2046 Touch |
+| **OBD-II Adapter** | Bluetooth Low Energy (BLE) or WiFi OBD-II adapter (widely available, ~€5-10) |
+| **Power Supply** | Micro-USB or 5V DC via car USB adapter / 12V-to-5V step-down module |
+
+---
+
+## Pinout Configuration (ESP32-2432S028R)
+
+The firmware includes preconfigured definitions for the CYD 2432S028R module:
+
+### TFT Display (VSPI / Hardware SPI)
+- **MOSI:** `GPIO 23`
+- **MISO:** `GPIO 19`
+- **SCLK:** `GPIO 18`
+- **CS:** `GPIO 5`
+- **DC:** `GPIO 27`
+- **Backlight (BL):** `GPIO 32`
+
+### Touch Controller (XPT2046 on dedicated HSPI bus)
+- **TP_MOSI:** `GPIO 32`
+- **TP_MISO:** `GPIO 39`
+- **TP_CLK:** `GPIO 25`
+- **TP_CS:** `GPIO 33`
+- **TP_IRQ:** `GPIO 36`
+
+---
+
+## Required Libraries
+
+Install these via the **Arduino Library Manager** or **PlatformIO**:
+
+1. **[TFT_eSPI](https://github.com/Bodmer/TFT_eSPI)** by *Bodmer*
+2. **[XPT2046_Touchscreen](https://github.com/PaulStoffregen/XPT2046_Touchscreen)** by *Paul Stoffregen*
+3. **WiFi** (Included in the ESP32 Arduino Core)
+4. **BLE** (Included in the ESP32 Arduino Core: `BLEDevice`, `BLEClient`, etc.)
+5. **Preferences** (Included in the ESP32 Arduino Core)
+
+> [!NOTE]
+> The sketch [OBDDashboard.ino](OBDDashboard/OBDDashboard.ino) defines `USER_SETUP_LOADED` inline at the top of the file, allowing `TFT_eSPI` to use the correct pins without modifying your global library `User_Setup.h`.
+
+---
+
+## Setup & Flashing
+
+### 1. Arduino IDE
+1. Install the **ESP32 board package** (Espressif Systems) via Board Manager.
+2. Select Board: **ESP32 Dev Module** (or `NodeMCU-32S`).
+3. Set Flash Frequency to **80MHz** and Upload Speed to **921600** or **115200**.
+4. Open [OBDDashboard/OBDDashboard.ino](OBDDashboard/OBDDashboard.ino) (the sketch must stay inside its `OBDDashboard` folder) and upload it.
+
+### 2. Configuration
+The firmware features an **Auto-Scan** mechanism that automatically tries a list of common SSIDs, passwords, BLE names, and IPs/Ports. If your adapter has an unusual name or IP, you can easily add it to the arrays at the top of [OBDDashboard.ino](OBDDashboard/OBDDashboard.ino):
+
+```cpp
+// List of common WiFi SSIDs for ELM327 adapters
+static const char* WIFI_SSIDS[] = { "WIFI_OBDII", "WiFi_OBDII", "V-LINK", "OBDLink", "WiFi-OBD", ... };
+
+// Common OBD host IPs and ports
+static const char* OBD_HOSTS[] = { "192.168.0.1", "192.168.0.10", "192.168.1.10", "192.168.4.1" };
+static const uint16_t OBD_PORTS[] = { 35000, 23, 23000, 8080 };
+
+// List of common BLE names for ELM327 adapters
+static const char* BT_DEVICE_NAMES[] = { "OBDII", "OBD2", "V-LINK", "OBDLink", "ELM327", ... };
+```
+
+> **Note:** The auto-scan tries open WiFi networks first, then common passwords. For BLE, it will automatically search for known ELM327 Service and Characteristic UUIDs (e.g. `FFE0`, `FFF0`).
+
+---
+
+## How to Use
+
+1. **In Car:**
+   - Plug your ELM327 V1.5 adapter (BLE or WiFi) into your vehicle's OBD-II port and turn on the ignition.
+   - Power up the ESP32 display.
+   - On the **start screen**, select your connection mode (**BT**, **WiFi**, or **Demo**). Protocol detection runs fully automatically (KWP 5-Baud > KWP Fast > CAN > Legacy).
+   - *(Optional)* Tap **Advanced >** in the lower right corner to open the **Advanced Mode**:
+     - **Protocol Override:** Force a specific OBD protocol if desired (e.g. ISO 14230-4 KWP, ISO 15765-4 CAN, ISO 9141-2, SAE J1850) or keep "Auto (Recommended)".
+     - **Clear NVS Cache:** Reset the cached protocol when switching vehicles without losing your dashboard configuration.
+   - Tap **START**.
+   - The display connects to the adapter, locks in the protocol (or uses the cached protocol in < 1 second), and launches the Live Dashboard.
+2. **Navigate Pages:** Tap the **‹** / **›** arrows on the left/right edges to switch between dashboard pages (with continuous wrap-around). Cards show `---` briefly until new data is fetched.
+3. **Configure Dashboard:** Tap the **⚙ gear icon** in the status bar to open the configuration screen:
+   - You'll see a **page preview** with L (left), R (right), and C (center) **slots**.
+   - **Tap any slot** → a **sensor picker grid** opens showing all 21 sensors.
+   - Select a sensor from the grid to assign it. Already-assigned sensors show their page number (e.g., `P2`).
+   - Navigate between pages with the **[ < ]** / **[ > ]** buttons at the top (dynamically shows all configured pages + 1 empty page to add more, up to 21 pages).
+   - **C mode** displays a single large card in widescreen format. It's mutually exclusive with L/R.
+   - Use **CLEAR** in the picker to remove a sensor from a slot, or tap **CLEAR PAGE** at the bottom to delete the entire page in one tap.
+   - If a page has no sensors left, it is automatically removed immediately so no blank pages ever remain in the middle.
+   - Tap **DONE** to save and return to the dashboard.
+   - Tap **DEFAULT** to restore the factory 3-page layout (RPM/Speed, Load/Throttle, Coolant/Intake).
+4. **Toggle Views:** Tap the **LOG / LIVE** button in the upper-right corner to switch between telemetry cards and raw debug messages.
+5. **Dark / Light Mode:** Tap the **☀ / ☾** icon in the status bar to toggle between dark and light themes. Your preference is saved.
+6. **Bench Testing (No Car):** Select **Demo** on the start screen and tap **START**, or enter `d` into the Serial Monitor.
+
+---
+
+## Supported OBD-II PIDs
+
+All PIDs used are **standard OBD-II**. Not every vehicle supports every PID – unsupported ones gracefully display "NO DATA".
+
+| PID | Parameter | Unit | Formula |
+|-----|-----------|------|---------|
+| `010C` | Engine RPM | rpm | `(A*256+B)/4` |
+| `010D` | Vehicle Speed | km/h | `A` |
+| `0104` | Calculated Engine Load | % | `A*100/255` |
+| `0111` | Throttle Position | % | `A*100/255` |
+| `0105` | Engine Coolant Temperature | °C | `A-40` |
+| `010F` | Intake Air Temperature | °C | `A-40` |
+| `012F` | Fuel Tank Level | % | `A*100/255` |
+| `0133` | Barometric Pressure | kPa | `A` |
+| `0110` | MAF Air Flow Rate | g/s | `(A*256+B)/100` |
+| `011F` | Run Time Since Start | sec | `A*256+B` |
+| `0142` | Control Module Voltage | V | `(A*256+B)/1000` |
+| `010A` | Fuel Pressure | kPa | `A*3` |
+| `0146` | Ambient Air Temperature | °C | `A-40` |
+| `015C` | Engine Oil Temperature | °C | `A-40` |
+| `015E` | Engine Fuel Rate | L/h | `(A*256+B)/20` |
+| `010B` | Intake Manifold Pressure (MAP) | kPa | `A` |
+| `012C` | Commanded EGR | % | `A*100/255` |
+| `0134` | O2 Air-Fuel Equiv. Ratio (λ) | ratio | `(A*256+B)*2/65536` |
+| `0114` | O2 Sensor Bank 1 Voltage | mV | `A*5` |
+| `0131` | Distance since DTC cleared | km | `A*256+B` |
+| `0121` | Distance with MIL on | km | `A*256+B` |
+
+---
+
+## ⚠️ Disclaimer & Safety
+
+**Use at your own risk.** This is a non-commercial hobby project, provided "as is" without warranty of any kind (see [LICENSE](LICENSE)). The author accepts no liability for any damage to vehicles, adapters, electronics, property or persons, for fines, or for any other consequences arising from building, installing or using this project, to the extent permitted by applicable law.
+
+- **Do not operate the device while driving.** Configure it only while the vehicle is safely parked. Using a touchscreen while driving can be distracting, dangerous and illegal in many countries (e.g. § 23 (1a) StVO in Germany). Always follow your local traffic laws.
+- **Mount it safely.** The display and cables must not obstruct your view, airbags, pedals or any controls, and must be secured so they cannot become projectiles in a crash or under hard braking.
+- **Not a replacement for your vehicle's instruments.** Displayed values can be delayed, inaccurate, unavailable or wrong (e.g. due to adapter clones, ECU differences or scaling). Never rely on them for safety-relevant decisions; always trust the vehicle's own instruments and warning lights.
+- **Battery drain.** OBD-II adapters are usually powered permanently by the OBD port and can drain the vehicle battery when left plugged in. Unplug the adapter if the vehicle is parked for longer periods.
+- **Read-only operation.** The firmware only sends ELM327 `AT` configuration commands and standard OBD-II Mode 01 (live data) requests. It does not clear trouble codes or write anything to the vehicle's control units. However, the author cannot guarantee how third-party adapters or individual vehicles react to these requests.
+- **Electrical work** (e.g. 12 V power supplies or step-down modules) is your own responsibility. If in doubt, ask a qualified person.
+- **WiFi adapters** typically open an unencrypted network. Anyone nearby may be able to connect to it while it is powered.
+
+### Trademarks
+
+All product names, trademarks and registered trademarks (e.g. ELM327, OBDLink, Vgate, V-LINK, KONNWEI, ESP32) are the property of their respective owners. They are used for identification and compatibility purposes only. This project is not affiliated with, endorsed by or sponsored by any of these companies or by any vehicle manufacturer.
+
+---
+
+## License
+
+This project is licensed under the [MIT License](LICENSE). Feel free to adapt and expand it for your custom car dashboard builds!
+
+The required third-party libraries are **not** included in this repository and are subject to their own licenses: [TFT_eSPI](https://github.com/Bodmer/TFT_eSPI) (FreeBSD/MIT, see its repository), [XPT2046_Touchscreen](https://github.com/PaulStoffregen/XPT2046_Touchscreen) (MIT) and the [ESP32 Arduino Core](https://github.com/espressif/arduino-esp32) (LGPL-2.1 / Apache-2.0).
