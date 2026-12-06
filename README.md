@@ -102,17 +102,18 @@ A standalone, touchscreen-based OBD-II live telemetry display running on an **ES
 
 ## Pinout Configuration (ESP32-2432S028R)
 
-The firmware includes preconfigured definitions for the CYD 2432S028R module:
+The display pins are set in [CYD_Setup/User_Setup.h](CYD_Setup/User_Setup.h), which you copy into the TFT_eSPI library (see [Setup & Flashing](#setup--flashing)). The touch pins are set in the sketch.
 
-### TFT Display (VSPI / Hardware SPI)
-- **MOSI:** `GPIO 23`
-- **MISO:** `GPIO 19`
-- **SCLK:** `GPIO 18`
-- **CS:** `GPIO 5`
-- **DC:** `GPIO 27`
-- **Backlight (BL):** `GPIO 32`
+### TFT Display (ILI9341, HSPI)
+- **MOSI:** `GPIO 13`
+- **MISO:** `GPIO 12`
+- **SCLK:** `GPIO 14`
+- **CS:** `GPIO 15`
+- **DC:** `GPIO 2`
+- **RST:** connected to the ESP32 reset (`-1`)
+- **Backlight (BL):** `GPIO 21`
 
-### Touch Controller (XPT2046 on dedicated HSPI bus)
+### Touch Controller (XPT2046)
 - **TP_MOSI:** `GPIO 32`
 - **TP_MISO:** `GPIO 39`
 - **TP_CLK:** `GPIO 25`
@@ -131,18 +132,42 @@ Install these via the **Arduino Library Manager** or **PlatformIO**:
 4. **BLE** (Included in the ESP32 Arduino Core: `BLEDevice`, `BLEClient`, etc.)
 5. **Preferences** (Included in the ESP32 Arduino Core)
 
-> [!NOTE]
-> The sketch [OBDDashboard.ino](OBDDashboard/OBDDashboard.ino) defines `USER_SETUP_LOADED` inline at the top of the file, allowing `TFT_eSPI` to use the correct pins without modifying your global library `User_Setup.h`.
+> [!IMPORTANT]
+> **TFT_eSPI must be configured for the CYD.** The Arduino IDE compiles libraries separately from the sketch, so display pins cannot be set inside the `.ino`. Copy [CYD_Setup/User_Setup.h](CYD_Setup/User_Setup.h) into the TFT_eSPI library folder (step 3 below). Without it the upload succeeds but the screen stays black; the sketch therefore stops the build with an error if the file is missing.
 
 ---
 
 ## Setup & Flashing
 
 ### 1. Arduino IDE
-1. Install the **ESP32 board package** (Espressif Systems) via Board Manager.
-2. Select Board: **ESP32 Dev Module** (or `NodeMCU-32S`).
-3. Set Flash Frequency to **80MHz** and Upload Speed to **921600** or **115200**.
-4. Open [OBDDashboard/OBDDashboard.ino](OBDDashboard/OBDDashboard.ino) (the sketch must stay inside its `OBDDashboard` folder) and upload it.
+
+Tested with Arduino IDE 2.x and the ESP32 Arduino core 3.3.12.
+
+1. **Board package:** Open the Boards Manager, search for `esp32` and install **esp32 by Espressif Systems** (not "Arduino ESP32 Boards").
+2. **Libraries:** Open the Library Manager and install **TFT_eSPI** by *Bodmer* and **XPT2046_Touchscreen** by *Paul Stoffregen*.
+3. **Display setup:** Copy [CYD_Setup/User_Setup.h](CYD_Setup/User_Setup.h) into the TFT_eSPI library folder and replace the existing file:
+   - Windows: `Documents\Arduino\libraries\TFT_eSPI\User_Setup.h`
+   - macOS / Linux: `~/Arduino/libraries/TFT_eSPI/User_Setup.h`
+
+   Repeat this after every TFT_eSPI update, because updates overwrite the file.
+4. **Open the sketch:** Download the repository as ZIP, **extract it**, and open [OBDDashboard/OBDDashboard.ino](OBDDashboard/OBDDashboard.ino). The sketch must stay inside its `OBDDashboard` folder.
+5. **Board and port:** Connect the CYD with a USB **data** cable. Select the board **ESP32 Dev Module** and the COM port that appears when you plug in the CYD.
+6. **Tools menu settings:**
+   - **Partition Scheme: `Huge APP (3MB No OTA/1MB SPIFFS)`** – required. The sketch (WiFi + BLE + fonts) is about 1.7 MB; the default partition only allows 1.25 MB ("Sketch too big").
+   - Flash Frequency: **80MHz**
+   - Upload Speed: **921600** (use **115200** if the upload fails)
+7. **Upload.** If the output stays at `Connecting....`, hold the **BOOT** button on the CYD until the upload starts. The upload is done at `Hard resetting via RTS pin...`.
+
+### Troubleshooting
+
+| Problem | Solution |
+|---|---|
+| `Sketch too big` | Set **Partition Scheme** to `Huge APP (3MB No OTA/1MB SPIFFS)` (step 6). |
+| `#error "TFT_eSPI is not set up for the CYD..."` | Copy `CYD_Setup/User_Setup.h` into the TFT_eSPI library folder (step 3). |
+| No COM port appears | Use a USB **data** cable (many cables only charge). Install the USB-serial driver of your board (usually **CH340**, sometimes CP2102). |
+| `Could not open COMx, the port is busy` / `Access denied` | Another program holds the port. Close the Serial Monitor, other Arduino IDE windows, slicers (e.g. OrcaSlicer, PrusaSlicer, Cura, Bambu Studio) and RGB software (e.g. **SignalRGB**). Check the system tray and Task Manager, many of these keep running in the background. |
+| Upload works, but the screen stays black | `User_Setup.h` is missing or was overwritten by a library update (step 3). If you copied it after a previous build, close the IDE, delete the build cache (`%LOCALAPPDATA%\arduino` on Windows) and upload again. |
+| Colors look like a photo negative | Toggle **Invert** in the Advanced Mode or press `i` in the Serial Monitor (see [Display Color Inversion](#features)). |
 
 ### 2. Configuration
 The firmware features an **Auto-Scan** mechanism that automatically tries a list of common SSIDs, passwords, BLE names, and IPs/Ports. If your adapter has an unusual name or IP, you can easily add it to the arrays at the top of [OBDDashboard.ino](OBDDashboard/OBDDashboard.ino):

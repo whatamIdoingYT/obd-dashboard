@@ -14,33 +14,11 @@
 //  Touch: Page arrows, Config gear, Dark/Light toggle, Dashboard ↔ Debug Log
 // ============================================================================
 
-// ── TFT_eSPI project-local pin configuration (must be BEFORE the include!) ──
-#define USER_SETUP_LOADED
-#define ILI9341_DRIVER
-#define TFT_RGB_ORDER TFT_BGR   // 2432S028R uses BGR color order
-
-#define TFT_MISO  19
-#define TFT_MOSI  23
-#define TFT_SCLK  18
-#define TFT_CS     5
-#define TFT_DC    27
-#define TFT_RST   -1
-
-// Touch is handled separately via XPT2046_Touchscreen (dedicated SPI pins)
-// Do NOT define TOUCH_CS here – otherwise TFT_eSPI tries to control the touch controller
-#define SPI_FREQUENCY        40000000
-#define SPI_READ_FREQUENCY   20000000
-
-#define TFT_BL    32
-
-#define LOAD_GLCD
-#define LOAD_FONT2
-#define LOAD_FONT4
-#define LOAD_FONT6
-#define LOAD_FONT7
-#define LOAD_FONT8
-#define LOAD_GFXFF
-#define SMOOTH_FONT
+// ── Display configuration ───────────────────────────────────────────────────
+//  The display pins are NOT set in this sketch. The Arduino IDE compiles the
+//  TFT_eSPI library separately, so it only uses the library's own User_Setup.h.
+//  Copy CYD_Setup/User_Setup.h from this repository into
+//  Documents/Arduino/libraries/TFT_eSPI/ (replace the existing file). See README.
 
 // ── Includes ─────────────────────────────────────────────────────────────────
 #include <WiFi.h>
@@ -54,6 +32,12 @@
 #include <XPT2046_Touchscreen.h>   // Library Manager: "XPT2046_Touchscreen" by Paul Stoffregen
 #include <math.h>
 #include <Preferences.h>
+
+// Stop the build with a clear message if TFT_eSPI still uses its default setup
+// (that would compile fine but leave the CYD screen black).
+#if !defined(TFT_BL) || (TFT_BL != 21) || (TFT_DC != 2) || (TFT_CS != 15)
+  #error "TFT_eSPI is not set up for the CYD: copy CYD_Setup/User_Setup.h into Documents/Arduino/libraries/TFT_eSPI/ (replace the existing file), see README."
+#endif
 
 // ── Touch pins for 2432S028R (CYD) – dedicated SPI bus! ─────────────────
 #define TP_CLK   25
