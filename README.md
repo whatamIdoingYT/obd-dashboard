@@ -279,7 +279,7 @@ All PIDs used are **standard OBD-II**. Not every vehicle supports every PID – 
 
 ### Trademarks
 
-All product names, trademarks and registered trademarks (e.g. ELM327, OBDLink, Vgate, V-LINK, KONNWEI, ESP32) are the property of their respective owners. They are used for identification and compatibility purposes only. This project is not affiliated with, endorsed by or sponsored by any of these companies or by any vehicle manufacturer.
+All product names, trademarks and registered trademarks (e.g. ELM327, OBDLink, Vgate, V-LINK, KONNWEI, ESP32, Arduino) are the property of their respective owners. They are used for identification and compatibility purposes only. This project is not affiliated with, endorsed by or sponsored by any of these companies or by any vehicle manufacturer.
 
 ---
 
