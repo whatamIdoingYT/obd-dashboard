@@ -152,7 +152,7 @@ Tested with Arduino IDE 2.x and the ESP32 Arduino core 3.3.12 on an ESP32-2432S0
 
    Repeat this after every TFT_eSPI update, because updates overwrite the file.
 4. **Open the sketch:** Download the repository as ZIP, **extract it**, and open [OBDDashboard/OBDDashboard.ino](OBDDashboard/OBDDashboard.ino). The sketch must stay inside its `OBDDashboard` folder.
-5. **Board and port:** Connect the CYD with a USB **data** cable. On boards with two USB ports, use the **Micro-USB** port: on the tested board, uploading only worked there. Select the board **ESP32 Dev Module** and the COM port that appears when you plug in the CYD.
+5. **Board and port:** Connect the CYD with a USB **data** cable. On boards with two USB ports, the **Micro-USB** port is recommended. *(Side note: on the tested board, the USB-C port only worked with a USB-A to USB-C cable, not with a USB-C to USB-C cable.)* Select the board **ESP32 Dev Module** and the COM port that appears when you plug in the CYD.
 6. **Tools menu settings:**
    - **Partition Scheme: `Huge APP (3MB No OTA/1MB SPIFFS)`** – required. The sketch (WiFi + BLE + fonts) is about 1.7 MB; the default partition only allows 1.25 MB ("Sketch too big").
    - Flash Frequency: **80MHz**
@@ -165,7 +165,7 @@ Tested with Arduino IDE 2.x and the ESP32 Arduino core 3.3.12 on an ESP32-2432S0
 |---|---|
 | `Sketch too big` | Set **Partition Scheme** to `Huge APP (3MB No OTA/1MB SPIFFS)` (step 6). |
 | `#error "TFT_eSPI is not set up for the CYD..."` | Copy `CYD_Setup/User_Setup.h` into the TFT_eSPI library folder (step 3). |
-| No COM port appears | Use a USB **data** cable (many cables only charge). On boards with two USB ports, use the **Micro-USB** port. Install the USB-serial driver of your board (usually **CH340**, sometimes CP2102). |
+| No COM port appears | Use a USB **data** cable (many cables only charge). On boards with two USB ports, use the **Micro-USB** port, or a USB-A to USB-C cable for the USB-C port (USB-C to USB-C may not work). Install the USB-serial driver of your board (usually **CH340**, sometimes CP2102). |
 | `Could not open COMx, the port is busy` / `Access denied` | Another program holds the port. Close the Serial Monitor, other Arduino IDE windows, slicers (e.g. OrcaSlicer, PrusaSlicer, Cura, Bambu Studio) and RGB software (e.g. **SignalRGB**). Check the system tray and Task Manager, many of these keep running in the background. |
 | Upload works, but the screen stays black | `User_Setup.h` is missing or was overwritten by a library update (step 3). If you copied it after a previous build, close the IDE, delete the build cache (`%LOCALAPPDATA%\arduino` on Windows) and upload again. |
 | Colors look like a photo negative | Toggle **Invert** in the Advanced Mode or press `i` in the Serial Monitor (see [Display Color Inversion](#features)). |
