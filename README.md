@@ -123,7 +123,7 @@ All product names, trademarks and registered trademarks (e.g. ELM327, OBDLink, V
 | Component | Description |
 |---|---|
 | **Microcontroller & Screen** | ESP32-2432S028R ("Cheap Yellow Display" / CYD) with 2.8" ILI9341 SPI TFT (320x240) + XPT2046 Touch |
-| **OBD-II Adapter** | Bluetooth Low Energy (BLE) or WiFi OBD-II adapter (widely available, ~€5-10) |
+| **OBD-II Adapter** | ELM327-compatible Bluetooth Low Energy (BLE) or WiFi OBD-II adapter (widely available, ~€5-10). Classic Bluetooth adapters are not supported. Preferably firmware **v1.5**: many cheap "v2.1" clones lack older protocols (e.g. SAE J1850), see the protocol table above. |
 | **Enclosure (optional)** | 3D-printed [ESP32 Cheap Yellow Display (CYD) Enclosure with Pen](https://www.printables.com/model/769863-esp32-cheap-yellow-display-cyd-enclosure-with-pen-) from Printables, by **aamott**, licensed under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). Not part of this repository. |
 | **Tested board** | ESP32-2432S028R with both a Micro-USB and a USB-C port. Other versions of the board may need different settings. |
 | **Power Supply** | 5V via the board's USB port (Micro-USB or USB-C, depending on the board version) from a car USB adapter or a 12V-to-5V step-down module |
