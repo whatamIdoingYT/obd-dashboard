@@ -62,6 +62,7 @@ A standalone, touchscreen-based OBD-II live telemetry display running on an **ES
   - Select **Demo** on the start screen and tap **START**, or press `d`/`D` in the Serial Monitor (115200 baud).
 - **Connection Mode Selection & Protocol Portfolio:**
   - **Start screen** with a connection selector: **BT** | **WiFi** | **Demo**
+  - **Select Adapter:** Scan for nearby Bluetooth devices or WiFi networks on the device itself and tap your adapter. The choice is saved and tried first on every start – no code changes needed.
   - Protocol detection runs automatically; a specific protocol can be forced via **Advanced >** (Protocol Override).
   - Tap to choose your adapter, then tap **START**.
   - **Prioritized ISO 14230-4 KWP Support:** Tested and verified with CarScanner. Fast, direct connection using 5-baud init (`ATSP4`) and lenient keyword handling (`ATKW0`).
@@ -169,22 +170,39 @@ Tested with Arduino IDE 2.x and the ESP32 Arduino core 3.3.12.
 | Upload works, but the screen stays black | `User_Setup.h` is missing or was overwritten by a library update (step 3). If you copied it after a previous build, close the IDE, delete the build cache (`%LOCALAPPDATA%\arduino` on Windows) and upload again. |
 | Colors look like a photo negative | Toggle **Invert** in the Advanced Mode or press `i` in the Serial Monitor (see [Display Color Inversion](#features)). |
 
-### 2. Configuration
-The firmware features an **Auto-Scan** mechanism that automatically tries a list of common SSIDs, passwords, BLE names, and IPs/Ports. If your adapter has an unusual name or IP, you can easily add it to the arrays at the top of [OBDDashboard.ino](OBDDashboard/OBDDashboard.ino):
+### 2. Configuration (adding your own adapter)
+
+**Easiest way – on the device (no code changes):**
+1. Plug in the adapter and switch on the ignition.
+2. On the start screen, choose **BT** or **WiFi** and tap **Select Adapter >** (bottom left).
+3. Wait for the scan and tap your adapter in the list. It is saved and shown on the start screen (`Adapter: …`).
+4. Tap **START**. The selected adapter is tried first, then the built-in name lists.
+
+Tap **Auto (known names)** in the same list to remove the selection again.
+
+**In the sketch (for WiFi passwords, IPs/ports or a permanent default list):**
+The firmware also tries lists of common adapter names, WiFi passwords, IPs and ports. Add your values to the lists at the top of [OBDDashboard.ino](OBDDashboard/OBDDashboard.ino) and upload the sketch again. Each entry is written in quotes and separated by a comma:
 
 ```cpp
-// List of common WiFi SSIDs for ELM327 adapters
-static const char* WIFI_SSIDS[] = { "WIFI_OBDII", "WiFi_OBDII", "V-LINK", "OBDLink", "WiFi-OBD", ... };
+// WiFi network name of the adapter (must match exactly, case does not matter)
+static const char* WIFI_SSIDS[] = { "WIFI_OBDII", "V-LINK", ..., "OBDII", "MyAdapter" };
 
-// Common OBD host IPs and ports
+// WiFi passwords (tried after an open connection fails; most adapters are open)
+static const char* WIFI_PASSWORDS[] = { "12345678", "MyPassword" };
+
+// Adapter IPs and ports (see the adapter's manual or app)
 static const char* OBD_HOSTS[] = { "192.168.0.1", "192.168.0.10", "192.168.1.10", "192.168.4.1" };
 static const uint16_t OBD_PORTS[] = { 35000, 23, 23000, 8080 };
 
-// List of common BLE names for ELM327 adapters
-static const char* BT_DEVICE_NAMES[] = { "OBDII", "OBD2", "V-LINK", "OBDLink", "ELM327", ... };
+// Bluetooth (BLE) name: the device name only has to CONTAIN an entry, case does not matter
+static const char* BT_DEVICE_NAMES[] = { "OBDII", "OBD2", "V-LINK", ..., "KONNWEI", "MyAdapter" };
 ```
 
-> **Note:** The auto-scan tries open WiFi networks first, then common passwords. For BLE, it will automatically search for known ELM327 Service and Characteristic UUIDs (e.g. `FFE0`, `FFF0`).
+**How to find your adapter's name** (only needed for the sketch lists; **Select Adapter** shows it on the device):
+- **WiFi:** Plug in the adapter, switch on the ignition and look at the WiFi list on your phone.
+- **Bluetooth:** Open the Arduino IDE **Serial Monitor** (115200 baud) with the CYD connected, select **BT** and tap **START**. All Bluetooth devices found are listed as `[BLE]   0: 'Name' (RSSI: …)`. A BLE scanner app on your phone (e.g. *nRF Connect*) works too.
+
+> **Note:** Bluetooth needs no PIN or password. Only **Bluetooth Low Energy (BLE)** adapters are supported; many cheap "Bluetooth ELM327" adapters use classic Bluetooth and will not work. For BLE, the firmware automatically searches for known ELM327 service and characteristic UUIDs (e.g. `FFE0`, `FFF0`).
 
 ---
 
@@ -194,6 +212,7 @@ static const char* BT_DEVICE_NAMES[] = { "OBDII", "OBD2", "V-LINK", "OBDLink", "
    - Plug your ELM327 V1.5 adapter (BLE or WiFi) into your vehicle's OBD-II port and turn on the ignition.
    - Power up the ESP32 display.
    - On the **start screen**, select your connection mode (**BT**, **WiFi**, or **Demo**). Protocol detection runs fully automatically (KWP 5-Baud > KWP Fast > CAN > Legacy).
+   - *(First time / adapter not found)* Tap **Select Adapter >** in the lower left corner, wait for the scan and tap your adapter. See [Configuration](#2-configuration-adding-your-own-adapter).
    - *(Optional)* Tap **Advanced >** in the lower right corner to open the **Advanced Mode**:
      - **Protocol Override:** Force a specific OBD protocol if desired (e.g. ISO 14230-4 KWP, ISO 15765-4 CAN, ISO 9141-2, SAE J1850) or keep "Auto (Recommended)".
      - **Clear NVS Cache:** Reset the cached protocol when switching vehicles without losing your dashboard configuration.

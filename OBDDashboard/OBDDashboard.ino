@@ -59,13 +59,23 @@ ConnMode connMode = CONN_WIFI;   // default, user picks on start screen
 int8_t forcedProtoIdx = -1;  // Default: Auto
 
 // ── WiFi / OBD Settings ──────────────────────────────────────────────────────
-// List of common WiFi SSIDs for ELM327 adapters (tried in order)
+// List of common WiFi SSIDs for ELM327 adapters (tried in order).
+// The network name must match exactly (upper/lower case does not matter).
+// To add your adapter: append its WiFi name, e.g.  "IOS-Vlink", "OBDII", "MyAdapter"
 static const char* WIFI_SSIDS[] = {
   "WIFI_OBDII", "WiFi_OBDII", "V-LINK", "OBDLink", "WiFi-OBD",
   "ELM327-WiFi", "Car-WiFi", "OBD", "CLKDevices",
   "IOS-Vlink", "Android-Vlink", "OBDII"
 };
 static const int NUM_WIFI_SSIDS = sizeof(WIFI_SSIDS) / sizeof(WIFI_SSIDS[0]);
+
+// WiFi passwords, tried in order after an open (password-free) connection fails.
+// Most ELM327 WiFi adapters are open. If yours has a password, append it here.
+// Keep at least one entry in this list.
+static const char* WIFI_PASSWORDS[] = {
+  "12345678"
+};
+static const int NUM_WIFI_PASSWORDS = sizeof(WIFI_PASSWORDS) / sizeof(WIFI_PASSWORDS[0]);
 
 // Common OBD host IPs and ports
 static const char* OBD_HOSTS[] = { "192.168.0.1", "192.168.0.10", "192.168.1.10", "192.168.4.1" };
@@ -79,7 +89,10 @@ const char* connectedHost = nullptr;
 uint16_t    connectedPort = 0;
 
 // ── Bluetooth Settings (BLE) ────────────────────────────────────────────────
-// List of common BLE names for ELM327 adapters (tried in order)
+// List of common BLE names for ELM327 adapters (tried in order).
+// A device matches if its name CONTAINS one of these entries (upper/lower case
+// does not matter), e.g. "Vgate" also finds "Vgate iCar Pro". No PIN/password needed.
+// To add your adapter: append (part of) its Bluetooth name, e.g.  "KONNWEI", "MyAdapter"
 static const char* BT_DEVICE_NAMES[] = {
   "OBDII", "OBD2", "V-LINK", "OBDLink", "ELM327",
   "Vgate", "Car Scanner", "Android-OBD", "IOS-Vlink",
@@ -87,6 +100,11 @@ static const char* BT_DEVICE_NAMES[] = {
 };
 static const int NUM_BT_NAMES = sizeof(BT_DEVICE_NAMES) / sizeof(BT_DEVICE_NAMES[0]);
 const char* connectedBTName = nullptr;
+
+// Adapter picked on the device via "Select Adapter" (saved in NVS).
+// Empty = auto (only the name lists above are used). Tried before the lists.
+String savedBtName   = "";
+String savedWifiSsid = "";
 
 // ── BLE ELM327 Stream Wrapper ───────────────────────────────────────────────
 // Common ELM327 BLE Service/Characteristic UUIDs
@@ -330,7 +348,7 @@ WiFiClient obdClient;
 Preferences prefs;
 Stream* elmStream = nullptr;   // abstracted ELM327 stream (WiFi or BT)
 
-enum AppState { STATE_START_SCREEN, STATE_ADVANCED_PANEL, STATE_WIFI_CONNECTING,
+enum AppState { STATE_START_SCREEN, STATE_ADVANCED_PANEL, STATE_ADAPTER_SCAN, STATE_WIFI_CONNECTING,
                 STATE_BT_CONNECTING, STATE_OBD_CONNECTING, STATE_CONNECTED, STATE_RUNNING };
 AppState appState = STATE_START_SCREEN;
 
@@ -438,6 +456,9 @@ void saveDisplayInvert();
 void saveForcedProto();
 void drawAdvancedPanel();
 void handleAdvancedTouch(int tx, int ty);
+void runAdapterScan();
+void drawAdapterScreen();
+void handleAdapterTouch(int tx, int ty);
 int parseSensorResponse(int sensorIdx, const String& cleanResp);
 void buildQueryQueue();
 void updateDashboardValues();
@@ -1354,6 +1375,21 @@ void drawStartScreen() {
   tft.setTextColor(colTextDim, colBg);
   tft.drawString("Advanced >", SCR_W - 12, ADV_LINK_Y, 1);
 
+  // ── 6. Adapter selection (BT / WiFi only) ──
+  if (connMode != CONN_DEMO) {
+    const String& saved = (connMode == CONN_BT) ? savedBtName : savedWifiSsid;
+    char info[48];
+    if (saved.length() > 0) snprintf(info, sizeof(info), "Adapter: %.28s", saved.c_str());
+    else                    snprintf(info, sizeof(info), "Adapter: Auto (known names)");
+    tft.setTextDatum(TC_DATUM);
+    tft.setTextColor(saved.length() > 0 ? colAccent : colTextDim, colBg);
+    tft.drawString(info, cx, 194, 1);
+
+    tft.setTextDatum(TL_DATUM);
+    tft.setTextColor(colAccent, colBg);
+    tft.drawString("Select Adapter >", 12, ADV_LINK_Y, 1);
+  }
+
   tft.setTextDatum(TL_DATUM);
 }
 
@@ -1368,6 +1404,10 @@ bool isTouchInConnToggle(int tx, int ty, int idx) {
 bool isTouchInAdvancedLink(int tx, int ty) {
   return (tx >= ADV_LINK_X - 10 && tx <= SCR_W &&
           ty >= ADV_LINK_Y - 8 && ty <= SCR_H);
+}
+
+bool isTouchInAdapterLink(int tx, int ty) {
+  return (connMode != CONN_DEMO && tx <= 120 && ty >= ADV_LINK_Y - 8 && ty <= SCR_H);
 }
 
 bool isTouchInStartButton(int tx, int ty) {
@@ -1566,6 +1606,290 @@ void handleAdvancedTouch(int tx, int ty) {
       Serial.printf("[UI] Advanced: forcedProtoIdx=%d\n", (int)forcedProtoIdx);
       drawAdvancedPanel();
       return;
+    }
+  }
+}
+
+// ── Adapter Selection: scan, list, tap to save ─────────────────────────────
+
+#define SCAN_MAX_ITEMS 20
+String scanNames[SCAN_MAX_ITEMS];
+int    scanRssi[SCAN_MAX_ITEMS];
+int    scanCount = 0;
+int    adapterScroll = 0;
+
+static const String& adapterSaved() {
+  return (connMode == CONN_BT) ? savedBtName : savedWifiSsid;
+}
+
+// Saved adapter is shown as its own list entry if it was not found in this scan
+static bool adapterSavedMissing() {
+  const String& saved = adapterSaved();
+  if (saved.length() == 0) return false;
+  for (int i = 0; i < scanCount; i++) {
+    if (scanNames[i].equalsIgnoreCase(saved)) return false;
+  }
+  return true;
+}
+
+// Items: 0 = "Auto", [saved but not found], then scan results (strongest first)
+static int adapterItemCount() {
+  return 1 + (adapterSavedMissing() ? 1 : 0) + scanCount;
+}
+
+// Returns the adapter name of a list item ("" = Auto). rssiOut = 0 if unknown.
+static String adapterItemName(int idx, int* rssiOut) {
+  *rssiOut = 0;
+  if (idx <= 0) return "";
+  idx--;
+  if (adapterSavedMissing()) {
+    if (idx == 0) return adapterSaved();
+    idx--;
+  }
+  if (idx >= 0 && idx < scanCount) {
+    *rssiOut = scanRssi[idx];
+    return scanNames[idx];
+  }
+  return "";
+}
+
+static void addScanResult(const String& name, int rssi) {
+  if (name.length() == 0) return;
+  for (int i = 0; i < scanCount; i++) {
+    if (scanNames[i].equalsIgnoreCase(name)) {
+      if (rssi > scanRssi[i]) scanRssi[i] = rssi;
+      return;
+    }
+  }
+  if (scanCount < SCAN_MAX_ITEMS) {
+    scanNames[scanCount] = name;
+    scanRssi[scanCount] = rssi;
+    scanCount++;
+    return;
+  }
+  // List full: replace the weakest entry if this one is stronger
+  int weakest = 0;
+  for (int i = 1; i < scanCount; i++) {
+    if (scanRssi[i] < scanRssi[weakest]) weakest = i;
+  }
+  if (rssi > scanRssi[weakest]) {
+    scanNames[weakest] = name;
+    scanRssi[weakest] = rssi;
+  }
+}
+
+static void sortScanResults() {
+  // Strongest signal first (insertion sort, max. 20 items)
+  for (int i = 1; i < scanCount; i++) {
+    String n = scanNames[i];
+    int r = scanRssi[i];
+    int j = i - 1;
+    while (j >= 0 && scanRssi[j] < r) {
+      scanNames[j + 1] = scanNames[j];
+      scanRssi[j + 1] = scanRssi[j];
+      j--;
+    }
+    scanNames[j + 1] = n;
+    scanRssi[j + 1] = r;
+  }
+}
+
+static void drawAdapterHeader() {
+  tft.fillScreen(colBg);
+  tft.fillRect(0, 0, SCR_W, ADV_HEADER_H, colCard);
+  tft.setTextDatum(ML_DATUM);
+  tft.setTextColor(colAccent, colCard);
+  tft.drawString("< Back", 8, ADV_HEADER_H / 2, 2);
+  tft.setTextDatum(MR_DATUM);
+  tft.setTextColor(colTextBright, colCard);
+  tft.drawString(connMode == CONN_BT ? "Select BT Adapter" : "Select WiFi Adapter",
+                 SCR_W - 8, ADV_HEADER_H / 2, 2);
+  tft.drawFastHLine(0, ADV_HEADER_H, SCR_W, colDivider);
+}
+
+void saveAdapterChoice(const String& name) {
+  bool bt = (connMode == CONN_BT);
+  const char* key = bt ? "bt_name" : "wifi_ssid";
+  if (bt) savedBtName = name;
+  else    savedWifiSsid = name;
+  prefs.begin("obddash", false);
+  if (name.length() > 0) prefs.putString(key, name);
+  else                   prefs.remove(key);
+  prefs.end();
+  Serial.printf("[NVS] Saved %s adapter: '%s'\n", bt ? "BT" : "WiFi",
+                name.length() > 0 ? name.c_str() : "(auto)");
+}
+
+// Blocking scan (BLE ~5 s, WiFi ~3 s), then shows the result list
+void runAdapterScan() {
+  bool bt = (connMode == CONN_BT);
+  drawAdapterHeader();
+  tft.setTextDatum(MC_DATUM);
+  tft.setTextColor(colAccent, colBg);
+  tft.drawString(bt ? "Scanning Bluetooth (5s) ..." : "Scanning WiFi ...", SCR_W / 2, 110, 2);
+  tft.setTextColor(colTextDim, colBg);
+  tft.drawString("Adapter plugged in, ignition on?", SCR_W / 2, 135, 2);
+  tft.setTextDatum(TL_DATUM);
+
+  scanCount = 0;
+  adapterScroll = 0;
+
+  if (bt) {
+    Serial.println("[Scan] BLE scan for adapter selection...");
+    BLEDevice::init("ESP32_OBD");
+    BLEScan* pScan = BLEDevice::getScan();
+    pScan->setActiveScan(true);
+    pScan->setInterval(100);
+    pScan->setWindow(99);
+    BLEScanResults* results = pScan->start(5, false);
+    int n = results->getCount();
+    for (int i = 0; i < n; i++) {
+      BLEAdvertisedDevice d = results->getDevice(i);
+      String name = d.getName().c_str();
+      Serial.printf("[Scan]   '%s' (RSSI: %d)\n", name.c_str(), d.getRSSI());
+      addScanResult(name, d.getRSSI());
+    }
+    pScan->clearResults();
+    pScan->stop();
+  } else {
+    Serial.println("[Scan] WiFi scan for adapter selection...");
+    WiFi.mode(WIFI_STA);
+    WiFi.disconnect(true);
+    delay(100);
+    int n = WiFi.scanNetworks();
+    for (int i = 0; i < n; i++) {
+      Serial.printf("[Scan]   '%s' (RSSI: %d)\n", WiFi.SSID(i).c_str(), WiFi.RSSI(i));
+      addScanResult(WiFi.SSID(i), WiFi.RSSI(i));
+    }
+    WiFi.scanDelete();
+    WiFi.mode(WIFI_OFF);   // radio off again; START switches it back on
+  }
+
+  sortScanResults();
+  Serial.printf("[Scan] %d named devices found\n", scanCount);
+  drawAdapterScreen();
+}
+
+void drawAdapterScreen() {
+  drawAdapterHeader();
+  const String& saved = adapterSaved();
+
+  tft.setTextDatum(TL_DATUM);
+  tft.setTextColor(colAccent, colBg);
+  tft.drawString(scanCount > 0 ? "Tap your adapter:" : "Nothing found - adapter on?",
+                 12, ADV_HEADER_H + 4, 2);
+
+  int totalItems = adapterItemCount();
+  int maxScroll = totalItems - ADV_LIST_VISIBLE;
+  if (maxScroll < 0) maxScroll = 0;
+  if (adapterScroll > maxScroll) adapterScroll = maxScroll;
+  if (adapterScroll < 0) adapterScroll = 0;
+
+  for (int v = 0; v < ADV_LIST_VISIBLE && (v + adapterScroll) < totalItems; v++) {
+    int itemIdx = v + adapterScroll;
+    int y = ADV_LIST_Y + v * ADV_LIST_ITEM_H;
+    int rssi = 0;
+    String name = adapterItemName(itemIdx, &rssi);
+    bool selected = (itemIdx == 0) ? (saved.length() == 0) : name.equalsIgnoreCase(saved);
+
+    char label[48];
+    if (itemIdx == 0)  snprintf(label, sizeof(label), "Auto (known names)");
+    else if (rssi < 0) snprintf(label, sizeof(label), "%.22s  %ddBm", name.c_str(), rssi);
+    else               snprintf(label, sizeof(label), "%.22s  (saved)", name.c_str());
+
+    int radioX = 18;
+    int radioY = y + ADV_LIST_ITEM_H / 2;
+    if (selected) {
+      tft.fillCircle(radioX, radioY, 6, colAccent);
+      tft.fillCircle(radioX, radioY, 3, colBg);
+      tft.fillCircle(radioX, radioY, 2, colAccent);
+    } else {
+      tft.drawCircle(radioX, radioY, 6, colTextDim);
+    }
+    tft.setTextDatum(ML_DATUM);
+    tft.setTextColor(selected ? colTextBright : colTextDim, colBg);
+    tft.drawString(label, 32, radioY, 2);
+
+    if (v < ADV_LIST_VISIBLE - 1 && (v + adapterScroll + 1) < totalItems) {
+      tft.drawFastHLine(32, y + ADV_LIST_ITEM_H - 1, SCR_W - 74, colDivider);
+    }
+  }
+
+  // Scroll buttons
+  int scrollBtnX = SCR_W - 36;
+  int scrollBtnW = 30;
+  if (adapterScroll > 0) {
+    int upY = ADV_LIST_Y + 2;
+    tft.fillRoundRect(scrollBtnX, upY, scrollBtnW, 24, 4, colCard);
+    tft.drawRoundRect(scrollBtnX, upY, scrollBtnW, 24, 4, colDivider);
+    tft.fillTriangle(scrollBtnX + 15, upY + 6, scrollBtnX + 7, upY + 18,
+                     scrollBtnX + 23, upY + 18, colAccent);
+  }
+  if (adapterScroll < maxScroll) {
+    int downY = ADV_LIST_Y + ADV_LIST_VISIBLE * ADV_LIST_ITEM_H - 26;
+    tft.fillRoundRect(scrollBtnX, downY, scrollBtnW, 24, 4, colCard);
+    tft.drawRoundRect(scrollBtnX, downY, scrollBtnW, 24, 4, colDivider);
+    tft.fillTriangle(scrollBtnX + 15, downY + 18, scrollBtnX + 7, downY + 6,
+                     scrollBtnX + 23, downY + 6, colAccent);
+  }
+
+  // "Scan again" button
+  int btnW = 140;
+  int btnX = (SCR_W - btnW) / 2;
+  tft.fillRoundRect(btnX, ADV_CLEAR_BTN_Y, btnW, ADV_CLEAR_BTN_H, 6, colCard);
+  tft.drawRoundRect(btnX, ADV_CLEAR_BTN_Y, btnW, ADV_CLEAR_BTN_H, 6, colDivider);
+  tft.setTextDatum(MC_DATUM);
+  tft.setTextColor(colAccent, colCard);
+  tft.drawString("Scan again", btnX + btnW / 2, ADV_CLEAR_BTN_Y + ADV_CLEAR_BTN_H / 2, 2);
+  tft.setTextDatum(TL_DATUM);
+}
+
+void handleAdapterTouch(int tx, int ty) {
+  // Back
+  if (tx < 80 && ty < ADV_HEADER_H + 6) {
+    Serial.println("[UI] Adapter: Back");
+    enterState(STATE_START_SCREEN);
+    return;
+  }
+
+  // Scan again
+  int btnW = 140;
+  int btnX = (SCR_W - btnW) / 2;
+  if (tx >= btnX - 5 && tx <= btnX + btnW + 5 &&
+      ty >= ADV_CLEAR_BTN_Y - 6 && ty <= ADV_CLEAR_BTN_Y + ADV_CLEAR_BTN_H + 6) {
+    Serial.println("[UI] Adapter: Scan again");
+    runAdapterScan();
+    return;
+  }
+
+  // List
+  int listBottom = ADV_LIST_Y + ADV_LIST_VISIBLE * ADV_LIST_ITEM_H;
+  if (ty >= ADV_LIST_Y && ty < listBottom) {
+    int totalItems = adapterItemCount();
+    int maxScroll = totalItems - ADV_LIST_VISIBLE;
+    if (maxScroll < 0) maxScroll = 0;
+
+    if (tx >= SCR_W - 45) {
+      int midY = ADV_LIST_Y + (ADV_LIST_VISIBLE * ADV_LIST_ITEM_H) / 2;
+      if (ty < midY && adapterScroll > 0) {
+        adapterScroll--;
+        drawAdapterScreen();
+        return;
+      } else if (ty >= midY && adapterScroll < maxScroll) {
+        adapterScroll++;
+        drawAdapterScreen();
+        return;
+      }
+    }
+
+    int itemIdx = (ty - ADV_LIST_Y) / ADV_LIST_ITEM_H + adapterScroll;
+    if (itemIdx >= 0 && itemIdx < totalItems) {
+      int rssi = 0;
+      String name = adapterItemName(itemIdx, &rssi);
+      saveAdapterChoice(name);
+      drawAdapterScreen();   // show the new selection briefly
+      delay(400);
+      enterState(STATE_START_SCREEN);
     }
   }
 }
@@ -1959,6 +2283,8 @@ void loadConfig() {
     forcedProtoIdx = -1;
   }
   displayInverted = prefs.getBool("disp_inv", true);
+  if (prefs.isKey("bt_name"))   savedBtName   = prefs.getString("bt_name", "");
+  if (prefs.isKey("wifi_ssid")) savedWifiSsid = prefs.getString("wifi_ssid", "");
   if (version == CFG_VERSION || version == 2) {
     size_t len = prefs.getBytes("pages", dashConfig, sizeof(dashConfig));
     if (len > 0 && (len % sizeof(PageConfig)) == 0 && len <= sizeof(dashConfig)) {
@@ -2396,6 +2722,9 @@ void enterState(AppState newState) {
     case STATE_ADVANCED_PANEL:
       drawAdvancedPanel();
       break;
+    case STATE_ADAPTER_SCAN:
+      runAdapterScan();
+      break;
     case STATE_WIFI_CONNECTING:
       drawWifiSplashScreen();
       wifiDots = 0;
@@ -2478,6 +2807,7 @@ void loop() {
       Serial.printf("[Serial] Display inversion toggled: %s (saved to NVS)\n", displayInverted ? "ON" : "OFF");
       if (appState == STATE_START_SCREEN) drawStartScreen();
       else if (appState == STATE_ADVANCED_PANEL) drawAdvancedPanel();
+      else if (appState == STATE_ADAPTER_SCAN) drawAdapterScreen();
       else if (appState == STATE_RUNNING) {
         // Only redraw dashboard/config/debug when they are actually on screen
         // (not during the WiFi/BLE/OBD connecting screens)
@@ -2520,10 +2850,20 @@ void loop() {
           enterState(STATE_ADVANCED_PANEL);
           return;
         }
+        if (isTouchInAdapterLink(tx, ty)) {
+          Serial.println("[UI] Select Adapter");
+          enterState(STATE_ADAPTER_SCAN);
+          return;
+        }
       }
 
       if (appState == STATE_ADVANCED_PANEL) {
         handleAdvancedTouch(tx, ty);
+        return;
+      }
+
+      if (appState == STATE_ADAPTER_SCAN) {
+        handleAdapterTouch(tx, ty);
         return;
       }
 
@@ -2593,6 +2933,7 @@ void loop() {
   switch (appState) {
     case STATE_START_SCREEN:
     case STATE_ADVANCED_PANEL:
+    case STATE_ADAPTER_SCAN:
       // Handled by touch above, nothing to do here
       break;
 
@@ -2600,8 +2941,8 @@ void loop() {
       // WiFi auto-scan: scan for known OBD-II SSIDs
       static bool wifiScanDone = false;
       static bool wifiConnecting = false;
-      static int wifiSsidIdx = -1;
-      static bool wifiTryOpen = true;
+      static const char* wifiTarget = nullptr;   // SSID we connect to
+      static int wifiPwIdx = -1;   // -1 = open (no password), 0.. = index into WIFI_PASSWORDS
       static unsigned long wifiConnStartMs = 0;
       static wifi_auth_mode_t wifiFoundAuth = WIFI_AUTH_OPEN;
 
@@ -2621,17 +2962,20 @@ void loop() {
           addLog(logBuf, COL_LOG_RESP);
         }
 
-        // Find matching SSID
-        wifiSsidIdx = -1;
-        for (int s = 0; s < NUM_WIFI_SSIDS && wifiSsidIdx < 0; s++) {
+        // Find matching SSID: 1) adapter picked via "Select Adapter", 2) known names
+        wifiTarget = nullptr;
+        for (int s = -1; s < NUM_WIFI_SSIDS && !wifiTarget; s++) {
+          const char* candidate = (s < 0) ? savedWifiSsid.c_str() : WIFI_SSIDS[s];
+          if (candidate[0] == '\0') continue;
           for (int i = 0; i < n; i++) {
-            if (WiFi.SSID(i).equalsIgnoreCase(WIFI_SSIDS[s])) {
-              wifiSsidIdx = s;
+            if (WiFi.SSID(i).equalsIgnoreCase(candidate)) {
+              wifiTarget = candidate;
               wifiFoundAuth = WiFi.encryptionType(i);
-              Serial.printf("[WiFi] Matched: '%s' (%s)\n", WIFI_SSIDS[s],
-                wifiFoundAuth == WIFI_AUTH_OPEN ? "open" : "encrypted");
+              Serial.printf("[WiFi] Matched: '%s' (%s)%s\n", candidate,
+                wifiFoundAuth == WIFI_AUTH_OPEN ? "open" : "encrypted",
+                s < 0 ? " [selected adapter]" : "");
               char logBuf[48];
-              snprintf(logBuf, sizeof(logBuf), "Found: %s (%s)", WIFI_SSIDS[s],
+              snprintf(logBuf, sizeof(logBuf), "Found: %s (%s)", candidate,
                 wifiFoundAuth == WIFI_AUTH_OPEN ? "open" : "enc");
               addLog(logBuf, COL_SUCCESS);
               break;
@@ -2641,7 +2985,7 @@ void loop() {
 
         WiFi.scanDelete();
 
-        if (wifiSsidIdx < 0) {
+        if (!wifiTarget) {
           Serial.println("[WiFi] No known OBD-II SSID found!");
           addLog("No OBD WiFi found!", COL_LOG_ERR);
           tft.fillRect(0, 135, SCR_W, 80, colBg);
@@ -2649,8 +2993,9 @@ void loop() {
           tft.setTextColor(COL_ERROR, colBg);
           tft.drawString("No OBD-II WiFi found!", SCR_W / 2, 140, 2);
           tft.setTextColor(colTextDim, colBg);
-          tft.drawString("Check adapter is powered on", SCR_W / 2, 165, 2);
-          tft.drawString("Restarting in 5s...", SCR_W / 2, 185, 2);
+          tft.drawString("Adapter on? Otherwise pick it via", SCR_W / 2, 160, 2);
+          tft.drawString("'Select Adapter' on the start screen", SCR_W / 2, 177, 2);
+          tft.drawString("Restarting in 5s...", SCR_W / 2, 197, 2);
           tft.setTextDatum(TL_DATUM);
           delay(5000);
           wifiScanDone = false;
@@ -2663,25 +3008,25 @@ void loop() {
         // WiFi.begin(ssid, "") tries WPA with empty password and FAILS on open networks!
         wifiScanDone = true;
         wifiConnecting = true;
-        wifiTryOpen = true;
+        wifiPwIdx = -1;
 
-        Serial.printf("[WiFi] Connecting to '%s' (open, no password)...\n", WIFI_SSIDS[wifiSsidIdx]);
+        Serial.printf("[WiFi] Connecting to '%s' (open, no password)...\n", wifiTarget);
         addLog("Trying open connect...", COL_LOG_INFO);
-        WiFi.begin(WIFI_SSIDS[wifiSsidIdx]);  // NO password parameter for open networks!
+        WiFi.begin(wifiTarget);  // NO password parameter for open networks!
         wifiConnStartMs = now;
 
         tft.fillRect(0, 135, SCR_W, 50, colBg);
         tft.setTextDatum(TC_DATUM);
         tft.setTextColor(colAccent, colBg);
         char msg[48];
-        snprintf(msg, sizeof(msg), "Connecting: %s", WIFI_SSIDS[wifiSsidIdx]);
+        snprintf(msg, sizeof(msg), "Connecting: %s", wifiTarget);
         tft.drawString(msg, SCR_W / 2, 145, 2);
         tft.setTextDatum(TL_DATUM);
       }
 
       if (wifiConnecting) {
         if (WiFi.status() == WL_CONNECTED) {
-          connectedSSID = WIFI_SSIDS[wifiSsidIdx];
+          connectedSSID = wifiTarget;
           Serial.printf("[WiFi] Connected to '%s'! IP: %s\n",
             connectedSSID, WiFi.localIP().toString().c_str());
           char logBuf[48];
@@ -2705,15 +3050,18 @@ void loop() {
         else if (now - wifiConnStartMs > 10000) {
           WiFi.disconnect(true);
           delay(200);
-          if (wifiTryOpen) {
-            // Open failed, try with common password
-            wifiTryOpen = false;
-            Serial.printf("[WiFi] Open failed, trying password for '%s'...\n", WIFI_SSIDS[wifiSsidIdx]);
-            addLog("Trying with password...", COL_LOG_INFO);
-            WiFi.begin(WIFI_SSIDS[wifiSsidIdx], "12345678");
+          wifiPwIdx++;
+          if (wifiPwIdx < NUM_WIFI_PASSWORDS) {
+            // Previous attempt failed, try the next password from WIFI_PASSWORDS
+            Serial.printf("[WiFi] Trying password %d/%d for '%s'...\n",
+              wifiPwIdx + 1, NUM_WIFI_PASSWORDS, wifiTarget);
+            char pwLog[48];
+            snprintf(pwLog, sizeof(pwLog), "Trying password %d/%d...", wifiPwIdx + 1, NUM_WIFI_PASSWORDS);
+            addLog(pwLog, COL_LOG_INFO);
+            WiFi.begin(wifiTarget, WIFI_PASSWORDS[wifiPwIdx]);
             wifiConnStartMs = now;
           } else {
-            Serial.printf("[WiFi] All attempts failed for '%s'\n", WIFI_SSIDS[wifiSsidIdx]);
+            Serial.printf("[WiFi] All attempts failed for '%s'\n", wifiTarget);
             addLog("WiFi connect failed!", COL_LOG_ERR);
             tft.fillRect(0, 135, SCR_W, 60, colBg);
             tft.setTextDatum(TC_DATUM);
@@ -2732,7 +3080,7 @@ void loop() {
           lastDotTime = now;
           wifiDots = (wifiDots + 1) % 4;
           char dots[60];
-          snprintf(dots, sizeof(dots), "Connecting: %s ", WIFI_SSIDS[wifiSsidIdx]);
+          snprintf(dots, sizeof(dots), "Connecting: %s ", wifiTarget);
           for (int i = 0; i < wifiDots; i++) strcat(dots, ".");
           tft.fillRect(0, 135, SCR_W, 20, colBg);
           tft.setTextDatum(TC_DATUM);
@@ -2772,9 +3120,25 @@ void loop() {
         int count = scanResults->getCount();
         Serial.printf("[BLE] Found %d devices\n", count);
 
-        // Find matching device
+        // Find matching device: 1) adapter picked via "Select Adapter" (exact name)
         BLEAdvertisedDevice* targetDevice = nullptr;
-        for (int i = 0; i < count && !targetDevice; i++) {
+        if (savedBtName.length() > 0) {
+          for (int i = 0; i < count && !targetDevice; i++) {
+            BLEAdvertisedDevice device = scanResults->getDevice(i);
+            String devName = device.getName().c_str();
+            if (devName.equalsIgnoreCase(savedBtName)) {
+              targetDevice = new BLEAdvertisedDevice(device);
+              connectedBTName = savedBtName.c_str();
+              Serial.printf("[BLE] Matched selected adapter: '%s'\n", connectedBTName);
+              char logBuf[48];
+              snprintf(logBuf, sizeof(logBuf), "Found: %s", connectedBTName);
+              addLog(logBuf, COL_SUCCESS);
+            }
+          }
+        }
+
+        // 2) Known names (log all devices, match by substring)
+        for (int i = 0; i < count; i++) {
           BLEAdvertisedDevice device = scanResults->getDevice(i);
           String devName = device.getName().c_str();
           Serial.printf("[BLE]   %d: '%s' (RSSI: %d)\n", i, devName.c_str(), device.getRSSI());
@@ -2784,8 +3148,12 @@ void loop() {
             addLog(logBuf, COL_LOG_RESP);
           }
 
+          String devNameLower = devName;
+          devNameLower.toLowerCase();
           for (int bn = 0; bn < NUM_BT_NAMES && !targetDevice; bn++) {
-            if (devName.equalsIgnoreCase(BT_DEVICE_NAMES[bn])) {
+            String wanted = BT_DEVICE_NAMES[bn];
+            wanted.toLowerCase();
+            if (devName.length() > 0 && wanted.length() > 0 && devNameLower.indexOf(wanted) >= 0) {
               targetDevice = new BLEAdvertisedDevice(device);
               connectedBTName = BT_DEVICE_NAMES[bn];
               Serial.printf("[BLE] Matched: '%s'\n", connectedBTName);
@@ -2802,13 +3170,14 @@ void loop() {
         if (!targetDevice) {
           Serial.println("[BLE] No matching adapter found!");
           addLog("No BLE adapter found!", COL_LOG_ERR);
-          tft.fillRect(0, 135, SCR_W, 60, colBg);
+          tft.fillRect(0, 135, SCR_W, 80, colBg);
           tft.setTextDatum(TC_DATUM);
           tft.setTextColor(COL_ERROR, colBg);
           tft.drawString("No BLE adapter found!", SCR_W / 2, 140, 2);
           tft.setTextColor(colTextDim, colBg);
-          tft.drawString("Check adapter is powered on", SCR_W / 2, 165, 2);
-          tft.drawString("Restarting in 5s...", SCR_W / 2, 185, 2);
+          tft.drawString("Adapter on? Otherwise pick it via", SCR_W / 2, 160, 2);
+          tft.drawString("'Select Adapter' on the start screen", SCR_W / 2, 177, 2);
+          tft.drawString("Restarting in 5s...", SCR_W / 2, 197, 2);
           tft.setTextDatum(TL_DATUM);
           BLEDevice::deinit(false);
           bleStarted = false;
