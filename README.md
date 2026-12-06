@@ -2,6 +2,34 @@
 
 A standalone, touchscreen-based OBD-II live telemetry display running on an **ESP32 "Cheap Yellow Display" (CYD / 2432S028R)**. It connects to a standard OBD-II adapter via **Bluetooth Low Energy (BLE)** or **WiFi** to fetch and render vehicle metrics in real time. Compatible with the widely available, inexpensive OBD-II adapters ("ELM327 clones") found on AliExpress, Amazon, eBay, etc.
 
+**YouTube Video:** Click on the image to watch the build & setup video!
+
+<a href="https://youtu.be/sQkHgnIDmUY" target="_blank">
+  <img src="https://img.youtube.com/vi/sQkHgnIDmUY/maxresdefault.jpg" alt="DIY OBD-II Dashboard with the ESP32 Cheap Yellow Display – watch the video on YouTube" width="960" />
+</a>
+
+## ⚠️ Disclaimer & Safety
+
+**Use at your own risk.** This is a non-commercial hobby project, provided "as is" without warranty of any kind (see [LICENSE](LICENSE)). To the extent permitted by applicable law, the author accepts no liability for any damage or loss arising from building, installing or using this project, including:
+
+- **personal injury** (e.g. caused by an improperly mounted or placed display, loose cables or distraction while driving),
+- damage to vehicles, adapters, electronics or other property,
+- fines or any other consequences.
+
+You alone are responsible for whether, where and how you install and use the device, and for complying with all laws and regulations that apply to you.
+
+- **Do not operate the device while driving.** Configure it only while the vehicle is safely parked. Using a touchscreen while driving can be distracting, dangerous and illegal in many countries (e.g. § 23 (1a) StVO in Germany). Always follow your local traffic laws.
+- **Mount it safely.** The display and cables must not obstruct your view, airbags, pedals or any controls, and must be secured so they cannot become projectiles in a crash or under hard braking.
+- **Not a replacement for your vehicle's instruments.** Displayed values can be delayed, inaccurate, unavailable or wrong (e.g. due to adapter clones, ECU differences or scaling). Never rely on them for safety-relevant decisions; always trust the vehicle's own instruments and warning lights.
+- **Battery drain.** OBD-II adapters are usually powered permanently by the OBD port and can drain the vehicle battery when left plugged in. Unplug the adapter if the vehicle is parked for longer periods.
+- **Read-only operation.** The firmware only sends ELM327 `AT` configuration commands and standard OBD-II Mode 01 (live data) requests. It does not clear trouble codes or write anything to the vehicle's control units. However, the author cannot guarantee how third-party adapters or individual vehicles react to these requests.
+- **Electrical work** (e.g. 12 V power supplies or step-down modules) is your own responsibility. If in doubt, ask a qualified person.
+- **Adapter security.** Most WiFi and BLE OBD-II adapters have no password or PIN. While the adapter is powered, anyone nearby may be able to connect to it and send commands to your vehicle. Unplug it when you are not using it.
+
+### Trademarks
+
+All product names, trademarks and registered trademarks (e.g. ELM327, OBDLink, Vgate, V-LINK, KONNWEI, ESP32, Arduino, Bluetooth, Wi-Fi) are the property of their respective owners. They are used for identification and compatibility purposes only. This project is not affiliated with, endorsed by or sponsored by any of these companies or by any vehicle manufacturer.
+
 ---
 
 ## Features
@@ -96,6 +124,7 @@ A standalone, touchscreen-based OBD-II live telemetry display running on an **ES
 |---|---|
 | **Microcontroller & Screen** | ESP32-2432S028R ("Cheap Yellow Display" / CYD) with 2.8" ILI9341 SPI TFT (320x240) + XPT2046 Touch |
 | **OBD-II Adapter** | Bluetooth Low Energy (BLE) or WiFi OBD-II adapter (widely available, ~€5-10) |
+| **Enclosure (optional)** | 3D-printed [ESP32 Cheap Yellow Display (CYD) Enclosure with Pen](https://www.printables.com/model/769863-esp32-cheap-yellow-display-cyd-enclosure-with-pen-) from Printables, by **aamott**, licensed under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). Not part of this repository. |
 | **Tested board** | ESP32-2432S028R with both a Micro-USB and a USB-C port. Other versions of the board may need different settings. |
 | **Power Supply** | 5V via the board's USB port (Micro-USB or USB-C, depending on the board version) from a car USB adapter or a 12V-to-5V step-down module |
 
@@ -144,8 +173,9 @@ Install these via the **Arduino Library Manager**:
 
 Tested with Arduino IDE 2.x and the ESP32 Arduino core 3.3.12 on an ESP32-2432S028R with Micro-USB and USB-C ports.
 
+0. **Arduino IDE:** Download and install the Arduino IDE 2 from [arduino.cc](https://www.arduino.cc/).
 1. **Board package:** Open the Boards Manager, search for `esp32` and install **esp32 by Espressif Systems** (not "Arduino ESP32 Boards").
-2. **Libraries:** Open the Library Manager and install **TFT_eSPI** by *Bodmer* and **XPT2046_Touchscreen** by *Paul Stoffregen*.
+2. **Libraries:** Open the Library Manager and install **[TFT_eSPI](https://github.com/Bodmer/TFT_eSPI)** by *Bodmer* and **[XPT2046_Touchscreen](https://github.com/PaulStoffregen/XPT2046_Touchscreen)** by *Paul Stoffregen*.
 3. **Display setup:** Copy [CYD_Setup/User_Setup.h](CYD_Setup/User_Setup.h) into the TFT_eSPI library folder and replace the existing file:
    - Windows: `Documents\Arduino\libraries\TFT_eSPI\User_Setup.h`
    - macOS / Linux: `~/Arduino/libraries/TFT_eSPI/User_Setup.h`
@@ -265,32 +295,10 @@ All PIDs used are **standard OBD-II**. Not every vehicle supports every PID – 
 
 ---
 
-## ⚠️ Disclaimer & Safety
-
-**Use at your own risk.** This is a non-commercial hobby project, provided "as is" without warranty of any kind (see [LICENSE](LICENSE)). To the extent permitted by applicable law, the author accepts no liability for any damage or loss arising from building, installing or using this project, including:
-
-- **personal injury** (e.g. caused by an improperly mounted or placed display, loose cables or distraction while driving),
-- damage to vehicles, adapters, electronics or other property,
-- fines or any other consequences.
-
-You alone are responsible for whether, where and how you install and use the device, and for complying with all laws and regulations that apply to you.
-
-- **Do not operate the device while driving.** Configure it only while the vehicle is safely parked. Using a touchscreen while driving can be distracting, dangerous and illegal in many countries (e.g. § 23 (1a) StVO in Germany). Always follow your local traffic laws.
-- **Mount it safely.** The display and cables must not obstruct your view, airbags, pedals or any controls, and must be secured so they cannot become projectiles in a crash or under hard braking.
-- **Not a replacement for your vehicle's instruments.** Displayed values can be delayed, inaccurate, unavailable or wrong (e.g. due to adapter clones, ECU differences or scaling). Never rely on them for safety-relevant decisions; always trust the vehicle's own instruments and warning lights.
-- **Battery drain.** OBD-II adapters are usually powered permanently by the OBD port and can drain the vehicle battery when left plugged in. Unplug the adapter if the vehicle is parked for longer periods.
-- **Read-only operation.** The firmware only sends ELM327 `AT` configuration commands and standard OBD-II Mode 01 (live data) requests. It does not clear trouble codes or write anything to the vehicle's control units. However, the author cannot guarantee how third-party adapters or individual vehicles react to these requests.
-- **Electrical work** (e.g. 12 V power supplies or step-down modules) is your own responsibility. If in doubt, ask a qualified person.
-- **Adapter security.** Most WiFi and BLE OBD-II adapters have no password or PIN. While the adapter is powered, anyone nearby may be able to connect to it and send commands to your vehicle. Unplug it when you are not using it.
-
-### Trademarks
-
-All product names, trademarks and registered trademarks (e.g. ELM327, OBDLink, Vgate, V-LINK, KONNWEI, ESP32, Arduino, Bluetooth, Wi-Fi) are the property of their respective owners. They are used for identification and compatibility purposes only. This project is not affiliated with, endorsed by or sponsored by any of these companies or by any vehicle manufacturer.
-
----
-
 ## License
 
 This project is licensed under the [MIT License](LICENSE). Feel free to adapt and expand it for your custom car dashboard builds!
 
 The required third-party libraries are **not** included in this repository and are subject to their own licenses: [TFT_eSPI](https://github.com/Bodmer/TFT_eSPI) (FreeBSD/MIT, see its repository), [XPT2046_Touchscreen](https://github.com/PaulStoffregen/XPT2046_Touchscreen) (MIT) and the [ESP32 Arduino Core](https://github.com/espressif/arduino-esp32) (LGPL-2.1 / Apache-2.0).
+
+The 3D-printed enclosure shown in the video is not part of this repository. It was designed by **aamott** and is available on [Printables](https://www.printables.com/model/769863-esp32-cheap-yellow-display-cyd-enclosure-with-pen-) under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
