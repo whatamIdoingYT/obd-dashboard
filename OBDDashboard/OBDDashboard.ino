@@ -39,7 +39,7 @@
   #error "TFT_eSPI is not set up for the CYD: copy CYD_Setup/User_Setup.h into Documents/Arduino/libraries/TFT_eSPI/ (replace the existing file), see README."
 #endif
 
-// ── Touch pins for 2432S028R (CYD) – dedicated SPI bus! ─────────────────
+// ── Touch pins for 2432S028R (CYD) – XPT2046 on its own pins ───────────
 #define TP_CLK   25
 #define TP_MOSI  32
 #define TP_MISO  39

@@ -64,7 +64,6 @@ A standalone, touchscreen-based OBD-II live telemetry display running on an **ES
   - **Start screen** with a connection selector: **BT** | **WiFi** | **Demo**
   - **Select Adapter:** Scan for nearby Bluetooth devices or WiFi networks on the device itself and tap your adapter. The choice is saved and tried first on every start – no code changes needed.
   - Protocol detection runs automatically; a specific protocol can be forced via **Advanced >** (Protocol Override).
-  - Tap to choose your adapter, then tap **START**.
   - **Prioritized ISO 14230-4 KWP Support:** Tested and verified with CarScanner. Fast, direct connection using 5-baud init (`ATSP4`) and lenient keyword handling (`ATKW0`).
   - BLE: Auto-scans and connects to known BLE OBD-II adapter names (e.g., "OBDII", "V-LINK") and automatically discovers ELM327 services.
   - WiFi: Auto-scans for known OBD-II SSIDs (open or password-protected) and cycles through common IPs/Ports (e.g., 192.168.0.1:35000).
@@ -97,7 +96,7 @@ A standalone, touchscreen-based OBD-II live telemetry display running on an **ES
 |---|---|
 | **Microcontroller & Screen** | ESP32-2432S028R ("Cheap Yellow Display" / CYD) with 2.8" ILI9341 SPI TFT (320x240) + XPT2046 Touch |
 | **OBD-II Adapter** | Bluetooth Low Energy (BLE) or WiFi OBD-II adapter (widely available, ~€5-10) |
-| **Power Supply** | Micro-USB or 5V DC via car USB adapter / 12V-to-5V step-down module |
+| **Power Supply** | 5V via the board's USB port (Micro-USB or USB-C, depending on the board version) from a car USB adapter or a 12V-to-5V step-down module |
 
 ---
 
@@ -125,7 +124,7 @@ The display pins are set in [CYD_Setup/User_Setup.h](CYD_Setup/User_Setup.h), wh
 
 ## Required Libraries
 
-Install these via the **Arduino Library Manager** or **PlatformIO**:
+Install these via the **Arduino Library Manager**:
 
 1. **[TFT_eSPI](https://github.com/Bodmer/TFT_eSPI)** by *Bodmer*
 2. **[XPT2046_Touchscreen](https://github.com/PaulStoffregen/XPT2046_Touchscreen)** by *Paul Stoffregen*
@@ -215,7 +214,7 @@ static const char* BT_DEVICE_NAMES[] = { "OBDII", "OBD2", "V-LINK", ..., "KONNWE
    - *(First time / adapter not found)* Tap **Select Adapter >** in the lower left corner, wait for the scan and tap your adapter. See [Configuration](#2-configuration-adding-your-own-adapter).
    - *(Optional)* Tap **Advanced >** in the lower right corner to open the **Advanced Mode**:
      - **Protocol Override:** Force a specific OBD protocol if desired (e.g. ISO 14230-4 KWP, ISO 15765-4 CAN, ISO 9141-2, SAE J1850) or keep "Auto (Recommended)".
-     - **Clear NVS Cache:** Reset the cached protocol when switching vehicles without losing your dashboard configuration.
+     - **Clear Cache:** Reset the cached protocol when switching vehicles without losing your dashboard configuration.
    - Tap **START**.
    - The display connects to the adapter, locks in the protocol (or uses the cached protocol in < 1 second), and launches the Live Dashboard.
 2. **Navigate Pages:** Tap the **‹** / **›** arrows on the left/right edges to switch between dashboard pages (with continuous wrap-around). Cards show `---` briefly until new data is fetched.
@@ -275,11 +274,11 @@ All PIDs used are **standard OBD-II**. Not every vehicle supports every PID – 
 - **Battery drain.** OBD-II adapters are usually powered permanently by the OBD port and can drain the vehicle battery when left plugged in. Unplug the adapter if the vehicle is parked for longer periods.
 - **Read-only operation.** The firmware only sends ELM327 `AT` configuration commands and standard OBD-II Mode 01 (live data) requests. It does not clear trouble codes or write anything to the vehicle's control units. However, the author cannot guarantee how third-party adapters or individual vehicles react to these requests.
 - **Electrical work** (e.g. 12 V power supplies or step-down modules) is your own responsibility. If in doubt, ask a qualified person.
-- **WiFi adapters** typically open an unencrypted network. Anyone nearby may be able to connect to it while it is powered.
+- **Adapter security.** Most WiFi and BLE OBD-II adapters have no password or PIN. While the adapter is powered, anyone nearby may be able to connect to it and send commands to your vehicle. Unplug it when you are not using it.
 
 ### Trademarks
 
-All product names, trademarks and registered trademarks (e.g. ELM327, OBDLink, Vgate, V-LINK, KONNWEI, ESP32, Arduino) are the property of their respective owners. They are used for identification and compatibility purposes only. This project is not affiliated with, endorsed by or sponsored by any of these companies or by any vehicle manufacturer.
+All product names, trademarks and registered trademarks (e.g. ELM327, OBDLink, Vgate, V-LINK, KONNWEI, ESP32, Arduino, Bluetooth, Wi-Fi) are the property of their respective owners. They are used for identification and compatibility purposes only. This project is not affiliated with, endorsed by or sponsored by any of these companies or by any vehicle manufacturer.
 
 ---
 
